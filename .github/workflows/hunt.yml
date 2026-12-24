@@ -1,0 +1,51 @@
+name: hunt
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+concurrency:
+  group: hunt
+  cancel-in-progress: false
+jobs:
+  hunt:
+    runs-on: ubuntu-latest
+    env:
+      OCI_USER: ${{ secrets.OCI_USER }}
+      OCI_FINGERPRINT: ${{ secrets.OCI_FINGERPRINT }}
+      OCI_TENANCY: ${{ secrets.OCI_TENANCY }}
+      OCI_REGION: ${{ secrets.OCI_REGION }}
+      OCI_PRIVATE_KEY: ${{ secrets.OCI_PRIVATE_KEY }}
+      SSH_PUBLIC_KEY: ${{ secrets.SSH_PUBLIC_KEY }}
+    steps:
+      - name: Install OCI CLI
+        run: pip install --quiet oci-cli
+      - name: Setup config
+        run: |
+          mkdir -p ~/.oci
+          printf '%s\n' "$OCI_PRIVATE_KEY" > ~/.oci/key.pem
+          chmod 600 ~/.oci/key.pem
+          printf '[DEFAULT]\nuser=%s\nfingerprint=%s\ntenancy=%s\nregion=%s\nkey_file=%s\n' "$OCI_USER" "$OCI_FINGERPRINT" "$OCI_TENANCY" "$OCI_REGION" "$HOME/.oci/key.pem" > ~/.oci/config
+          printf '%s\n' "$SSH_PUBLIC_KEY" > ~/hermes.pub
+      - name: Attempt launch
+        run: |
+          T=$OCI_TENANCY
+          EXIST=$(oci compute instance list --compartment-id $T --display-name hermes --query "data[?\"lifecycle-state\"!='TERMINATED'].id | [0]" --raw-output)
+          if [ -n "$EXIST" ] && [ "$EXIST" != "null" ]; then
+            echo "Instance hermes sudah ada: $EXIST"
+            exit 0
+          fi
+          AD=$(oci iam availability-domain list --compartment-id $T --query 'data[0].name' --raw-output)
+          SUB=$(oci network subnet list --compartment-id $T --query "data[?\"display-name\"=='public subnet-vcn-hermes'].id | [0]" --raw-output)
+          IMG=$(oci compute image list --compartment-id $T --operating-system "Canonical Ubuntu" --operating-system-version "24.04" --shape VM.Standard.A1.Flex --sort-by TIMECREATED --sort-order DESC --query 'data[0].id' --raw-output)
+          echo "AD=$AD SUB=$SUB IMG=$IMG"
+          for n in 1 2 3 4; do
+            echo "Attempt $n $(date -u +%H:%M:%S) UTC"
+            OUT=$(oci compute instance launch --compartment-id $T --availability-domain $AD --display-name hermes --shape VM.Standard.A1.Flex --shape-config '{"ocpus":2,"memoryInGBs":12}' --image-id $IMG --subnet-id $SUB --assign-public-ip true --boot-volume-size-in-gbs 100 --ssh-authorized-keys-file ~/hermes.pub --query 'data.id' --raw-output 2>&1)
+            if [ $? -eq 0 ]; then
+              echo "SUCCESS! Instance ID: $OUT"
+              exit 0
+            fi
+            echo "$OUT" | grep -iE 'capacity|TooManyRequests|limit' | head -2
+            sleep 60
+          done
+          echo "Belum dapat capacity, coba lagi di jadwal berikutnya."
