@@ -28,6 +28,9 @@ jobs:
           printf '%s\n' "$SSH_PUBLIC_KEY" > ~/hermes.pub
       - name: Attempt launch
         run: |
+          set +e
+          export SUPPRESS_LABEL_WARNING=True
+          export OCI_CLI_SUPPRESS_FILE_PERMISSIONS_WARNING=True
           T=$OCI_TENANCY
           EXIST=$(oci compute instance list --compartment-id $T --display-name hermes --query "data[?\"lifecycle-state\"!='TERMINATED'].id | [0]" --raw-output)
           if [ -n "$EXIST" ] && [ "$EXIST" != "null" ]; then
