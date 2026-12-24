@@ -41,7 +41,7 @@ jobs:
           SUB=$(oci network subnet list --compartment-id $T --query "data[?\"display-name\"=='public subnet-vcn-hermes'].id | [0]" --raw-output)
           IMG=$(oci compute image list --compartment-id $T --operating-system "Canonical Ubuntu" --operating-system-version "24.04" --shape VM.Standard.A1.Flex --sort-by TIMECREATED --sort-order DESC --query 'data[0].id' --raw-output)
           echo "AD=$AD SUB=$SUB IMG=$IMG"
-          for n in 1 2 3 4; do
+          for n in 1 2; do
             echo "Attempt $n $(date -u +%H:%M:%S) UTC"
             OUT=$(oci compute instance launch --compartment-id $T --availability-domain $AD --display-name hermes --shape VM.Standard.A1.Flex --shape-config '{"ocpus":2,"memoryInGBs":12}' --image-id $IMG --subnet-id $SUB --assign-public-ip true --boot-volume-size-in-gbs 100 --ssh-authorized-keys-file ~/hermes.pub --query 'data.id' --raw-output 2>&1)
             if [ $? -eq 0 ]; then
